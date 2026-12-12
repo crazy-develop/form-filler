@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FormFiller — Auto-Fill Dashboard</title>
+  <link rel="stylesheet" href="dashboard.css?v=5" />
+</head>
+<body>
+  <div class="app">
+    <!-- Top Header -->
+    <header class="header">
+      <div class="brand">
+        <div class="logo-box">
+          <img src="icons/icon48.png" alt="FormFiller Logo" class="brand-logo-img" />
+        </div>
+        <div>
+          <div class="brand-title">Form<span class="brand-accent">Filler</span> <span class="badge">PRO</span></div>
+          <div class="brand-sub" id="formTitleDisplay">Open any Google Form to begin</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="status-pill disconnected" id="connectionPill">
+          <span class="dot"></span>
+          <span id="connectionText">No Form</span>
+        </span>
+        <button class="btn btn-ghost btn-sm" id="scanBtn" title="Scan active Google Form">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/>
+            <path d="M21 3v5h-5"/>
+          </svg>
+          Scan
+        </button>
+        <button class="btn btn-ghost btn-sm" id="refreshTabBtn" title="Refresh Google Form page">
+          ↻ Refresh
+        </button>
+      </div>
+    </header>
+
+    <!-- Stats Row -->
+    <section class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Total Users</div>
+        <div class="stat-value" id="statTotal">0</div>
+      </div>
+      <div class="stat-card accent-green">
+        <div class="stat-label">Submitted</div>
+        <div class="stat-value" id="statSubmitted">0</div>
+      </div>
+      <div class="stat-card accent-indigo">
+        <div class="stat-label">Remaining</div>
+        <div class="stat-value" id="statRemaining">0</div>
+      </div>
+      <div class="stat-card accent-amber">
+        <div class="stat-label">Status</div>
+        <div class="stat-value stat-status" id="statStatus">Idle</div>
+      </div>
+    </section>
+
+    <!-- Progress & Controls -->
+    <section class="card control-card">
+      <div class="progress-wrap">
+        <div class="progress-meta">
+          <span id="progressLabel">Ready to start</span>
+          <span id="progressPercent">0%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progressBar" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <div class="settings-row">
+        <label class="setting-item">
+          <span>Delay (sec)</span>
+          <input type="number" id="delayInput" min="1" max="30" step="0.5" value="2.5" />
+        </label>
+        <label class="setting-toggle" title="Auto-select options for unmapped survey radio/matrix/dropdown questions">
+          <input type="checkbox" id="autoPickToggle" checked />
+          <span class="toggle-slider"></span>
+          <span>Auto-Pick</span>
+        </label>
+        <label class="setting-toggle">
+          <input type="checkbox" id="autoSubmitToggle" checked />
+          <span class="toggle-slider"></span>
+          <span>Auto-Submit</span>
+        </label>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn btn-primary" id="startBtn">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          Start Auto-Fill
+        </button>
+        <button class="btn btn-amber hidden" id="pauseBtn">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+          Pause
+        </button>
+        <button class="btn btn-danger" id="stopBtn" title="Stop and reset progress">
+          Reset
+        </button>
+        <button class="btn btn-secondary" id="testFillBtn" title="Fill current record without submitting">
+          Test 1
+        </button>
+      </div>
+    </section>
+
+    <!-- Step 1: Global Fixed Fields -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2>1. Fixed Fields <span class="tag">Every Form</span></h2>
+          <p class="card-desc">Auto-filled with the same value on every submission</p>
+        </div>
+        <button class="btn btn-ghost btn-xs" id="addFixedFieldBtn">+ Add Field</button>
+      </div>
+      <div id="addFixedRow" class="btn-row hidden" style="margin-bottom: 4px;">
+        <input type="text" id="newFixedFieldName" placeholder="Field name (e.g. College/University, Interview Drive Link)" />
+        <button class="btn btn-primary btn-xs" id="confirmAddFixedBtn" style="flex:0 0 auto;">Add</button>
+        <button class="btn btn-ghost btn-xs" id="cancelAddFixedBtn">Cancel</button>
+      </div>
+      <div class="fixed-fields-grid" id="fixedFieldsContainer">
+        <div class="field-group">
+          <label for="ambassadorInput">Ambassador Name</label>
+          <input type="text" id="ambassadorInput" data-fixed-key="Ambassador Name" placeholder="e.g. Dushyant Saini" />
+        </div>
+        <div class="field-group">
+          <label for="gidInput">GID</label>
+          <input type="text" id="gidInput" data-fixed-key="GID" placeholder="e.g. GID-1042" />
+        </div>
+        <div class="field-group" style="grid-column: 1 / -1;">
+          <label for="ambassadorEmailInput">Ambassador Email ID</label>
+          <input type="text" id="ambassadorEmailInput" data-fixed-key="Ambassador Email" placeholder="e.g. ambassador@example.com" />
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 2: JSON User Data -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2>2. Users Data <span class="tag">JSON</span></h2>
+          <p class="card-desc" id="jsonStatusText">Paste JSON array or upload a .json file</p>
+        </div>
+        <div class="card-actions">
+          <label class="btn btn-ghost btn-xs file-btn">
+            Upload .json
+            <input type="file" id="jsonFileInput" accept=".json,application/json" hidden />
+          </label>
+          <button class="btn btn-ghost btn-xs" id="loadSampleBtn">Sample</button>
+          <button class="btn btn-ghost btn-xs" id="clearJsonBtn">Clear</button>
+        </div>
+      </div>
+
+      <textarea id="jsonInput" class="json-editor" spellcheck="false" placeholder='[
+  {
+    "Name": "Rahul Sharma",
+    "Email": "rahul@example.com",
+    "Gender": "Male"
+  }
+]'></textarea>
+
+      <div class="keys-bar" id="detectedKeysBar"></div>
+    </section>
+
+    <!-- Step 3: Smart Field Mapping -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2>3. Form Field Mapping</h2>
+          <p class="card-desc">Auto-matched by name; adjust if needed</p>
+        </div>
+        <button class="btn btn-ghost btn-xs" id="autoMapBtn">Auto-Match</button>
+      </div>
+      <div id="mappingList" class="mapping-list">
+        <div class="empty-state">Click <strong>Scan</strong> while on a Google Form to detect questions.</div>
+      </div>
+    </section>
+
+    <!-- Step 4: Activity Log -->
+    <section class="card">
+      <div class="card-header">
+        <h2>4. Live Activity Log</h2>
+        <button class="btn btn-ghost btn-xs" id="clearLogBtn">Clear</button>
+      </div>
+      <div id="logContainer" class="log-container">
+        <div class="log-empty">No activity yet.</div>
+      </div>
+    </section>
+  </div>
+
+  <script src="dashboard.js?v=7"></script>
+</body>
+</html>

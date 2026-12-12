@@ -1,0 +1,16 @@
+[
+  {
+    "Name": "Rahul Sharma",
+    "Email": "rahul.sharma@example.com",
+    "Phone": "9876543210",
+    "Gender": "Male",
+    "Interests": ["Web Dev", "AI/ML"]
+  },
+  {
+    "Name": "Priya Verma",
+    "Email": "priya.verma@example.com",
+    "Phone": "9876501234",
+    "Gender": "Female",
+    "Interests": ["Design", "AI/ML"]
+  }
+]
