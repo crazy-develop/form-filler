@@ -113,7 +113,7 @@ function isSupportedFormUrl(url) {
 async function ensureContentScript(tabId) {
   try {
     const ping = await chrome.tabs.sendMessage(tabId, { type: 'PING' }, { frameId: 0 });
-    if (ping && ping.ok && ping.version === 8) return true;
+    if (ping && ping.ok && ping.version === 9) return true;
   } catch (_) {}
 
   try {
@@ -275,34 +275,38 @@ function autoMatchMappings() {
       return;
     }
 
-    // 3. Partial match in Global Fields
-    const partialGlobal = globalKeys.find((g) => {
-      const ng = normalize(g);
-      return ng && (normQ.includes(ng) || ng.includes(normQ));
-    });
-    if (partialGlobal) {
-      state.mappings[field.title] = `global:${partialGlobal}`;
-      return;
-    }
+    const isTextLike = ['text', 'email', 'paragraph', 'url', 'tel'].includes(field.type);
 
-    // 4. Partial match in JSON keys
-    const partialJson = jsonKeys.find((k) => {
-      const nk = normalize(k);
-      return nk && (normQ.includes(nk) || nk.includes(normQ));
-    });
-    if (partialJson) {
-      state.mappings[field.title] = `json:${partialJson}`;
-      return;
-    }
-
-    // 5. Synonym fallback: "Your Gmail ID" / "Gmail Address" -> JSON "email"
-    if (!normQ.includes('ambassador') && (normQ.includes('gmail') || normQ.includes('email') || normQ.includes('mail'))) {
-      const mailKey = jsonKeys.find((k) => {
-        const nk = normalize(k);
-        return nk.includes('email') || nk.includes('mail') || nk.includes('gmail');
+    // 3. Partial match in Global Fields (only for text-like fields)
+    if (isTextLike) {
+      const partialGlobal = globalKeys.find((g) => {
+        const ng = normalize(g);
+        return ng && (normQ.includes(ng) || ng.includes(normQ));
       });
-      if (mailKey) {
-        state.mappings[field.title] = `json:${mailKey}`;
+      if (partialGlobal) {
+        state.mappings[field.title] = `global:${partialGlobal}`;
+        return;
+      }
+
+      // 4. Partial match in JSON keys (only for text-like fields)
+      const partialJson = jsonKeys.find((k) => {
+        const nk = normalize(k);
+        return nk && (normQ.includes(nk) || nk.includes(normQ));
+      });
+      if (partialJson) {
+        state.mappings[field.title] = `json:${partialJson}`;
+        return;
+      }
+
+      // 5. Synonym fallback: "Your Gmail ID" / "Gmail Address" -> JSON "email" (ONLY for text/email inputs, never radio/checkbox!)
+      if (!normQ.includes('ambassador') && (normQ.includes('gmail') || normQ.includes('email') || normQ.includes('mail'))) {
+        const mailKey = jsonKeys.find((k) => {
+          const nk = normalize(k);
+          return nk.includes('email') || nk.includes('mail') || nk.includes('gmail');
+        });
+        if (mailKey) {
+          state.mappings[field.title] = `json:${mailKey}`;
+        }
       }
     }
   });

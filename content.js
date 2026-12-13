@@ -557,7 +557,7 @@
   }
 
   // Resolve value for a question title using mappings + globalFields + JSON record
-  function resolveValueForQuestion(questionTitle, record, globalFields, mappings) {
+  function resolveValueForQuestion(questionTitle, record, globalFields, mappings, fieldType = 'text') {
     // 1. Explicit mapping
     const mappedKey = mappings && mappings[questionTitle];
     if (mappedKey) {
@@ -581,6 +581,12 @@
 
     for (const [rKey, rVal] of Object.entries(record || {})) {
       if (normalizeText(rKey) === normQ) return rVal;
+    }
+
+    // Only run partial / email-synonym matching on text-like inputs (never on radio/checkbox/select!)
+    const isTextLike = ['text', 'email', 'paragraph', 'url', 'tel'].includes(fieldType);
+    if (!isTextLike) {
+      return undefined;
     }
 
     // 3. Partial match fallback
@@ -776,7 +782,7 @@
       if (mappings && mappings[ctrl.title] === '__SKIP__') {
         continue;
       }
-      const value = resolveValueForQuestion(ctrl.title, record, globalFields, mappings);
+      const value = resolveValueForQuestion(ctrl.title, record, globalFields, mappings, ctrl.kind);
 
       if (ctrl.kind === 'radio') {
         let targetRadio = null;
@@ -1119,7 +1125,7 @@
 
   window.__formFlowMessageHandler = (message, sender, sendResponse) => {
     if (message.type === 'PING') {
-      sendResponse({ ok: true, version: 8 });
+      sendResponse({ ok: true, version: 9 });
       return;
     }
 
