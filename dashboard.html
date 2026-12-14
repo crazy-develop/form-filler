@@ -79,6 +79,11 @@
           <span class="toggle-slider"></span>
           <span>Auto-Pick</span>
         </label>
+        <label class="setting-toggle" title="Capture screenshot of each filled form for PDF export">
+          <input type="checkbox" id="screenshotToggle" checked />
+          <span class="toggle-slider"></span>
+          <span>Screenshot</span>
+        </label>
         <label class="setting-toggle">
           <input type="checkbox" id="autoSubmitToggle" checked />
           <span class="toggle-slider"></span>
@@ -179,7 +184,21 @@
     <!-- Step 4: Activity Log -->
     <section class="card">
       <div class="card-header">
-        <h2>4. Live Activity Log</h2>
+        <div>
+          <h2>4. Screenshots & PDF <span class="tag" id="screenshotCountBadge">0 saved</span></h2>
+          <p class="card-desc">Every filled form is captured; export all as one PDF</p>
+        </div>
+        <div class="card-actions">
+          <button class="btn btn-primary btn-xs" id="downloadPdfBtn">Download PDF</button>
+          <button class="btn btn-ghost btn-xs" id="clearScreenshotsBtn">Clear</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 5: Activity Log -->
+    <section class="card">
+      <div class="card-header">
+        <h2>5. Live Activity Log</h2>
         <button class="btn btn-ghost btn-xs" id="clearLogBtn">Clear</button>
       </div>
       <div id="logContainer" class="log-container">
@@ -188,6 +207,6 @@
     </section>
   </div>
 
-  <script src="dashboard.js?v=8"></script>
+  <script src="dashboard.js?v=9"></script>
 </body>
 </html>

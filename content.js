@@ -1003,6 +1003,37 @@
     }
   }
 
+  async function captureAndSaveScreenshot(tabId, index, label) {
+    return new Promise((resolve) => {
+      chrome.runtime.sendMessage({ type: 'CAPTURE_SCREENSHOT' }, async (resp) => {
+        if (resp && resp.ok && resp.dataUrl) {
+          const tabState = await getTabState(tabId);
+          const screenshots = Array.isArray(tabState.screenshots) ? tabState.screenshots : [];
+          screenshots.push({
+            index: index + 1,
+            label,
+            time: new Date().toLocaleTimeString([], { hour12: false }),
+            dataUrl: resp.dataUrl
+          });
+          await patchTabState(tabId, { screenshots });
+          resolve(true);
+        } else {
+          resolve(false);
+        }
+      });
+    });
+  }
+
+  async function waitForFormReady(timeoutMs = 8000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      if (isConfirmationPage()) return true;
+      if (findActionButton('submit') || findActionButton('next')) return true;
+      await sleep(350);
+    }
+    return false;
+  }
+
   async function runStep(explicitTabId) {
     if (isProcessing) return;
     isProcessing = true;
@@ -1026,6 +1057,14 @@
       const mappings = storage.mappings || {};
       const settings = storage.settings || { delaySec: 2.5, autoSubmit: true };
 
+      if (isConfirmationPage()) {
+        await handleConfirmationPage(tabId, runState, records, settings);
+        isProcessing = false;
+        return;
+      }
+
+      // Wait for React/Next.js or Google Form to finish hydrating
+      await waitForFormReady(8000);
       if (isConfirmationPage()) {
         await handleConfirmationPage(tabId, runState, records, settings);
         isProcessing = false;
@@ -1079,27 +1118,50 @@
         const submitBtn = findActionButton('submit');
         if (submitBtn) {
           if (settings.autoSubmit !== false) {
+            if (settings.saveScreenshots !== false) {
+              window.scrollTo({ top: 0, behavior: 'instant' });
+              await sleep(180);
+              await captureAndSaveScreenshot(tabId, idx, label);
+            }
             await appendLog(tabId, 'info', 'Clicking Submit...');
             clickElementRobust(submitBtn);
-            await sleep(2000);
-            if (isConfirmationPage()) {
+
+            // Poll up to 15 seconds for confirmation page or validation error
+            let confirmed = false;
+            let errorText = '';
+            for (let t = 0; t < 30; t++) {
+              await sleep(500);
+              if (isConfirmationPage()) {
+                confirmed = true;
+                break;
+              }
+              const errEl = document.querySelector('[role="alert"], .RHiWt');
+              if (errEl && errEl.innerText.trim()) {
+                errorText = errEl.innerText.trim();
+                break;
+              }
+            }
+
+            if (confirmed) {
               const latestAfterSubmit = (await getTabState(tabId)).runState || runState;
               const effectiveState = usedBulkRepeater
                 ? { ...latestAfterSubmit, currentIndex: Math.max(0, records.length - 1), submittedCount: Math.max(0, records.length - 1) }
                 : latestAfterSubmit;
               await handleConfirmationPage(tabId, effectiveState, records, settings);
+            } else if (errorText) {
+              await appendLog(tabId, 'error', `Validation error on #${idx + 1}: ${errorText}`);
+              await patchTabState(tabId, {
+                runState: {
+                  ...runState,
+                  status: 'paused',
+                  failedCount: (runState.failedCount || 0) + 1
+                }
+              });
             } else {
-              const errorEl = document.querySelector('[role="alert"], .RHiWt');
-              if (errorEl && errorEl.innerText.trim()) {
-                await appendLog(tabId, 'error', `Validation error on #${idx + 1}: ${errorEl.innerText.trim()}`);
-                await patchTabState(tabId, {
-                  runState: {
-                    ...runState,
-                    status: 'paused',
-                    failedCount: (runState.failedCount || 0) + 1
-                  }
-                });
-              }
+              await appendLog(tabId, 'error', `Submit timeout on #${idx + 1} (no confirmation after 15s).`);
+              await patchTabState(tabId, {
+                runState: { ...runState, status: 'paused' }
+              });
             }
           } else {
             await appendLog(tabId, 'info', `Filled #${idx + 1} (Auto-submit OFF — paused for review)`);
@@ -1125,7 +1187,7 @@
 
   window.__formFlowMessageHandler = (message, sender, sendResponse) => {
     if (message.type === 'PING') {
-      sendResponse({ ok: true, version: 9 });
+      sendResponse({ ok: true, version: 11 });
       return;
     }
 

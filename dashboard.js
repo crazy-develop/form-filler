@@ -18,11 +18,16 @@ const els = {
 
   delayInput: document.getElementById('delayInput'),
   autoPickToggle: document.getElementById('autoPickToggle'),
+  screenshotToggle: document.getElementById('screenshotToggle'),
   autoSubmitToggle: document.getElementById('autoSubmitToggle'),
   startBtn: document.getElementById('startBtn'),
   pauseBtn: document.getElementById('pauseBtn'),
   stopBtn: document.getElementById('stopBtn'),
   testFillBtn: document.getElementById('testFillBtn'),
+
+  screenshotCountBadge: document.getElementById('screenshotCountBadge'),
+  downloadPdfBtn: document.getElementById('downloadPdfBtn'),
+  clearScreenshotsBtn: document.getElementById('clearScreenshotsBtn'),
 
   fixedFieldsContainer: document.getElementById('fixedFieldsContainer'),
   addFixedFieldBtn: document.getElementById('addFixedFieldBtn'),
@@ -55,8 +60,9 @@ let state = {
   customFixedKeys: [],
   scannedFields: [],
   mappings: {},
-  settings: { delaySec: 2.5, autoSubmit: true, autoPickUnmapped: true },
+  settings: { delaySec: 2.5, autoSubmit: true, autoPickUnmapped: true, saveScreenshots: true },
   runState: { status: 'idle', currentIndex: 0, submittedCount: 0, failedCount: 0 },
+  screenshots: [],
   logs: []
 };
 
@@ -113,7 +119,7 @@ function isSupportedFormUrl(url) {
 async function ensureContentScript(tabId) {
   try {
     const ping = await chrome.tabs.sendMessage(tabId, { type: 'PING' }, { frameId: 0 });
-    if (ping && ping.ok && ping.version === 9) return true;
+    if (ping && ping.ok && ping.version === 11) return true;
   } catch (_) {}
 
   try {
@@ -607,9 +613,157 @@ els.delayInput.addEventListener('change', () => {
   saveTabState({ settings: state.settings });
 });
 
+function renderScreenshotsCount() {
+  const count = (state.screenshots || []).length;
+  els.screenshotCountBadge.textContent = `${count} saved`;
+  els.downloadPdfBtn.disabled = count === 0;
+}
+
+async function stampHeaderOnScreenshot(shot) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const headerH = 44;
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height + headerH;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#091224';
+      ctx.fillRect(0, 0, canvas.width, headerH);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 18px Segoe UI, Arial, sans-serif';
+      ctx.fillText(`#${shot.index}  ${shot.label || 'Submission'}  (${shot.time || ''})`, 16, 28);
+      ctx.drawImage(img, 0, headerH);
+      const stampedUrl = canvas.toDataURL('image/jpeg', 0.8);
+      const b64 = stampedUrl.split(',')[1];
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      resolve({ width: canvas.width, height: canvas.height, bytes });
+    };
+    img.src = shot.dataUrl;
+  });
+}
+
+async function generatePdfBlob(screenshots) {
+  const encoder = new TextEncoder();
+  const chunks = [];
+  const offsets = [0];
+  let totalLen = 0;
+
+  const pushBytes = (u8) => {
+    chunks.push(u8);
+    totalLen += u8.length;
+  };
+  const pushStr = (str) => pushBytes(encoder.encode(str));
+
+  pushStr('%PDF-1.4\n');
+
+  const pageIds = [];
+  const prepared = [];
+  for (const s of screenshots) {
+    prepared.push(await stampHeaderOnScreenshot(s));
+  }
+
+  // Reserve object 1 (Catalog) and 2 (Pages) -> start pages at object 3
+  let nextObjId = 3;
+  const bodyObjects = [];
+
+  for (const page of prepared) {
+    const pageObjId = nextObjId++;
+    const contentObjId = nextObjId++;
+    const imgObjId = nextObjId++;
+    pageIds.push(pageObjId);
+
+    // Scale to fit A4-like width (595pt) preserving aspect ratio
+    const pdfW = 595;
+    const pdfH = Math.round((page.height / page.width) * pdfW);
+    const streamStr = `q ${pdfW} 0 0 ${pdfH} 0 0 cm /Im0 Do Q\n`;
+
+    bodyObjects.push({
+      id: pageObjId,
+      parts: [
+        `${pageObjId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pdfW} ${pdfH}] /Resources << /XObject << /Im0 ${imgObjId} 0 R >> >> /Contents ${contentObjId} 0 R >>\nendobj\n`
+      ]
+    });
+
+    bodyObjects.push({
+      id: contentObjId,
+      parts: [
+        `${contentObjId} 0 obj\n<< /Length ${streamStr.length} >>\nstream\n${streamStr}endstream\nendobj\n`
+      ]
+    });
+
+    bodyObjects.push({
+      id: imgObjId,
+      parts: [
+        `${imgObjId} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${page.width} /Height ${page.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${page.bytes.length} >>\nstream\n`,
+        page.bytes,
+        `\nendstream\nendobj\n`
+      ]
+    });
+  }
+
+  const allObjects = [
+    { id: 1, parts: ['1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n'] },
+    { id: 2, parts: [`2 0 obj\n<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>\nendobj\n`] },
+    ...bodyObjects
+  ];
+
+  for (const obj of allObjects) {
+    offsets[obj.id] = totalLen;
+    for (const part of obj.parts) {
+      if (typeof part === 'string') pushStr(part);
+      else pushBytes(part);
+    }
+  }
+
+  const xrefPos = totalLen;
+  pushStr(`xref\n0 ${allObjects.length + 1}\n`);
+  pushStr('0000000000 65535 f \n');
+  for (let id = 1; id <= allObjects.length; id++) {
+    pushStr(`${String(offsets[id]).padStart(10, '0')} 00000 n \n`);
+  }
+  pushStr(`trailer\n<< /Size ${allObjects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF`);
+
+  return new Blob(chunks, { type: 'application/pdf' });
+}
+
 els.autoPickToggle.addEventListener('change', () => {
   state.settings.autoPickUnmapped = els.autoPickToggle.checked;
   saveTabState({ settings: state.settings });
+});
+
+els.screenshotToggle.addEventListener('change', () => {
+  state.settings.saveScreenshots = els.screenshotToggle.checked;
+  saveTabState({ settings: state.settings });
+});
+
+els.downloadPdfBtn.addEventListener('click', async () => {
+  if (!state.screenshots || !state.screenshots.length) return;
+  els.downloadPdfBtn.disabled = true;
+  els.downloadPdfBtn.textContent = 'Building...';
+  try {
+    const blob = await generatePdfBlob(state.screenshots);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `FormFiller-Submissions-${Date.now()}.pdf`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    await addDashboardLog('success', `Exported ${state.screenshots.length} screenshot(s) to PDF.`);
+  } catch (err) {
+    await addDashboardLog('error', `PDF export failed: ${err.message}`);
+  } finally {
+    els.downloadPdfBtn.textContent = 'Download PDF';
+    renderScreenshotsCount();
+  }
+});
+
+els.clearScreenshotsBtn.addEventListener('click', async () => {
+  state.screenshots = [];
+  await saveTabState({ screenshots: [] });
+  renderScreenshotsCount();
 });
 
 els.autoSubmitToggle.addEventListener('change', () => {
@@ -726,6 +880,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
     state.logs = nextVal.logs;
     renderLogs();
   }
+  if (nextVal.screenshots) {
+    state.screenshots = nextVal.screenshots;
+    renderScreenshotsCount();
+  }
 });
 
 // Initialize on load
@@ -746,11 +904,15 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (data.mappings) state.mappings = data.mappings;
   if (data.settings) state.settings = data.settings;
   if (data.runState) state.runState = data.runState;
+  if (data.screenshots) state.screenshots = data.screenshots;
   if (data.logs) state.logs = data.logs;
 
   els.delayInput.value = state.settings.delaySec ?? 2.5;
   els.autoPickToggle.checked = state.settings.autoPickUnmapped !== false;
+  els.screenshotToggle.checked = state.settings.saveScreenshots !== false;
   els.autoSubmitToggle.checked = state.settings.autoSubmit !== false;
+
+  renderScreenshotsCount();
 
   renderFixedFields();
   if (data.rawJson) {

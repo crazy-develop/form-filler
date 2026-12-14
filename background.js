@@ -77,4 +77,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ tabId: sender.tab?.id ?? null });
     return;
   }
+
+  if (message.type === 'CAPTURE_SCREENSHOT') {
+    const winId = sender.tab?.windowId;
+    chrome.tabs.captureVisibleTab(winId, { format: 'jpeg', quality: 75 })
+      .then((dataUrl) => sendResponse({ ok: true, dataUrl }))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
 });
